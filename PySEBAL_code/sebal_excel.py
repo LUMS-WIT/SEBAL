@@ -6,7 +6,7 @@ import re
 import warnings
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import NamedTemporaryFile
 
 from openpyxl import load_workbook
@@ -23,10 +23,14 @@ _GLDAS_SUFFIXES = {
     "J": ".SWdown_crop_Wm_24.tif",
     "M": ".0600_SWdown_crop_Wm_inst.tif",
 }
-_SOIL_FIELDS = (
-    "theta_sat_top", "theta_sat_sub", "theta_res_top", "theta_res_sub",
-    "field_capacity", "wilting_point",
-)
+_SOIL_RASTERS = {
+    "theta_sat_top": "WCsat_M_250m_TOPSOIL_crop.tif",
+    "theta_sat_sub": "WCsat_M_250m_SUBSOIL_crop.tif",
+    "theta_res_top": "WCres_M_250m_TOPSOIL_crop.tif",
+    "theta_res_sub": "WCres_M_250m_SUBSOIL_crop.tif",
+    "field_capacity": "WCpF2_M_250m_TOPSOIL_crop.tif",
+    "wilting_point": "WCpF4.2_M_250m_TOPSOIL_crop.tif",
+}
 _LANDSAT_NUMBERS = {"LC08": 8, "LC09": 9}
 _MODIS_PRODUCTS = ("MOD09GA", "MOD11A1", "MOD13Q1")
 _MODIS_FILENAME = re.compile(
@@ -46,16 +50,26 @@ def _load_template(template_path):
     return workbook, defaults
 
 
+def soil_inputs_from_directory(soil_dir):
+    """Find the six prepared soil water-content rasters in Soil_Input order."""
+    soil_dir = Path(soil_dir).resolve()
+    rasters = {key: soil_dir / filename for key, filename in _SOIL_RASTERS.items()}
+    missing = [path.name for path in rasters.values() if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"Missing soil rasters in {soil_dir}: {', '.join(missing)}")
+    return rasters
+
+
 def _soil_values(defaults, soil_inputs):
     depletion_and_lue = (defaults["H"], defaults["I"])
     if soil_inputs is None:
         return tuple(defaults[column] for column in "BCDEFG") + depletion_and_lue
 
-    missing = [name for name in _SOIL_FIELDS if soil_inputs.get(name) in (None, "")]
+    missing = [name for name in _SOIL_RASTERS if soil_inputs.get(name) in (None, "")]
     if missing:
         raise ValueError(f"Supply soil inputs for {', '.join(missing)}")
 
-    values = (soil_inputs[name] for name in _SOIL_FIELDS)
+    values = (soil_inputs[name] for name in _SOIL_RASTERS)
     rasters_or_numbers = tuple(
         os.fspath(value) if isinstance(value, os.PathLike) else value for value in values
     )
@@ -140,7 +154,10 @@ def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path
             raise ValueError(f"Multiple folders for Landsat scene {folder_name!r}")
         seen.add(folder_name.casefold())
         run += 1
-        general = (os.fspath(folder_path), _join_path(base_output_path, folder_name), 1, dem)
+        input_path = os.fspath(folder_path)
+        if ntpath.splitdrive(input_path)[0]:
+            input_path = PureWindowsPath(input_path).as_posix()
+        general = (input_path, _join_path(base_output_path, folder_name), 1, dem)
         _append_run(workbook, run, general, date, base_meteo_path, defaults["Meteo_Input"], soil)
         workbook["Landsat_Input"].append((run, folder_name, mission, *landsat_constants))
 
@@ -192,7 +209,7 @@ def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_
         if date.strftime("%Y%j") != day:
             raise ValueError(f"Invalid MODIS acquisition date A{day}")
         output_name = f"{day}_{tile}" if tile_counts[day] > 1 else day
-        general = (str(base_folder), _join_path(base_output_path, output_name), 3, dem)
+        general = (base_folder.as_posix(), _join_path(base_output_path, output_name), 3, dem)
         _append_run(workbook, run, general, date.strftime("%Y%m%d"), base_meteo_path,
                     defaults["Meteo_Input"], soil, flag_missing_meteo=True)
 

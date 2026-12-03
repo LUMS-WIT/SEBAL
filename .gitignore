@@ -1,6 +1,8 @@
 datasets/
 .vscode/
-
+.DS_Store
+PySEBAL_dev/.DS_Store
+PySEBAL_dev/docs/.DS_Store
 
 *.bkp
 *.btmp

@@ -3,13 +3,15 @@ import numpy as np
 import os, glob, shutil, sys, requests, datetime
 from openpyxl import Workbook
 from osgeo_utils.gdal_calc import Calc
-from sebal_excel import write_to_excel, write_to_excel_modis
+from pathlib import Path
 from utils import *
+from sebal_excel import soil_inputs_from_directory, write_to_excel, write_to_excel_modis
 
 # NOTE: the GLDAS processing covers less then 1 pixel within CCA; cannot process at the CCA level
 
-DATA_DIR = r"D:\FAO\dataset"
-DOCS_DIR = r"D:\FAO\SEBAL\PySEBAL_dev\docs"
+SEBAL_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = SEBAL_DIR.parent / "dataset"
+DOCS_DIR = SEBAL_DIR / "PySEBAL_dev" / "docs"
 SHAPEFILES_DIR = os.path.join(DATA_DIR, "shapefiles")
 LANDSAT_DIR = os.path.join(DATA_DIR, "landsat")
 METEO_DIR = os.path.join(DATA_DIR, "meteo")
@@ -307,19 +309,20 @@ final_path = os.path.join(DOCS_DIR, f"{PROVINCE}_{sensor}_input.xlsx")
 options = {
     "template_path": os.path.join(DOCS_DIR, "InputEXCEL_v3_3_7_WIN.xlsx"),
     "dem_path": dem_dir,
-    "soil_inputs": None,
-    }
+    # PySEBAL aligns the prepared Pakistan rasters to the province DEM.
+    "soil_inputs": soil_inputs_from_directory(os.path.join(SOIL_DIR, "pakistan")),
+}
 if modis:
     modis_utm_zone = 42  # Set the appropriate UTM zone for MODIS data
     dates = write_to_excel_modis(
-    modis_folder_path, output_dir, meteo_dir, final_path,options,
-    utm_zone=modis_utm_zone, 
+        modis_folder_path, output_dir, meteo_dir, final_path,
+        utm_zone=modis_utm_zone, **options,
     )
     print("Dates processed:", dates)
 else:
     folder_paths, folder_names = get_folders_in_folder(landsat_dir)
     write_to_excel(
-    folder_paths, folder_names, output_dir, meteo_dir, final_path, options,
+        folder_paths, folder_names, output_dir, meteo_dir, final_path, **options,
     )
 
 # excel_file_path = os.path.join(DOCS_DIR, f"{PROVINCE}_helper.xlsx")
