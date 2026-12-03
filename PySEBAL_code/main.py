@@ -3,7 +3,7 @@ import numpy as np
 import os, glob, shutil, sys, requests, datetime
 from openpyxl import Workbook
 from osgeo_utils.gdal_calc import Calc
-
+from sebal_excel import write_to_excel, write_to_excel_modis
 from utils import *
 
 # NOTE: the GLDAS processing covers less then 1 pixel within CCA; cannot process at the CCA level
@@ -15,6 +15,7 @@ LANDSAT_DIR = os.path.join(DATA_DIR, "landsat")
 METEO_DIR = os.path.join(DATA_DIR, "meteo")
 SOIL_DIR = os.path.join(DATA_DIR, "soil")
 OUTPUT_DIR = os.path.join(DATA_DIR, "SEBAL_out")
+DEM_DIR = os.path.join(DATA_DIR, "dem")
 
 PROVINCE = "sindh"
 
@@ -30,13 +31,14 @@ if PROVINCE == "sindh":
     meteo_dir = os.path.join(METEO_DIR, "sindh")
     soil_dir = os.path.join(SOIL_DIR, "sindh")
     output_dir = os.path.join(OUTPUT_DIR, "sindh")
+    dem_dir = os.path.join(DEM_DIR, "sindh", "gharo.tif")
 elif PROVINCE == "punjab":
     shapefile = shapefile_2L10R
     landsat_dir = os.path.join(LANDSAT_DIR, "punjab")
     meteo_dir = os.path.join(METEO_DIR, "punjab")
     soil_dir = os.path.join(SOIL_DIR, "punjab")
     output_dir = os.path.join(OUTPUT_DIR, "punjab")
-
+    dem_dir = os.path.join(DEM_DIR, "punjab", "2L10R.tif")
 
 
 """ print('-----------------------------------------')
@@ -293,24 +295,46 @@ soil_processing(indir_soil, outdir_soil, shapefile) """
 #------- Filling the excel sheet ----------
 #------------------------------------------
 
-excel_file_path = os.path.join(DOCS_DIR, f"{PROVINCE}_helper.xlsx")
-os.makedirs(DOCS_DIR, exist_ok=True)
-if not os.path.exists(excel_file_path):
-    Workbook().save(excel_file_path)
-
 landsat_folder_path = landsat_dir
 modis_folder_path = landsat_dir
 base_meteo_path = meteo_dir
 base_output_path = output_dir
 
 modis = False  # Set to True if processing MODIS data, False for Landsat
-if modis:
-        dates = write_to_excel_modis(modis_folder_path, base_output_path, meteo_dir, excel_file_path)
-        print("Dates processed:", dates)
-else:
 
-    folder_paths, folder_names = get_folders_in_folder(landsat_folder_path)
-    write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path)
+sensor = "modis" if modis else "landsat"
+final_path = os.path.join(DOCS_DIR, f"{PROVINCE}_{sensor}_input.xlsx")
+options = {
+    "template_path": os.path.join(DOCS_DIR, "InputEXCEL_v3_3_7_WIN.xlsx"),
+    "dem_path": dem_dir,
+    "soil_inputs": None,
+    }
+if modis:
+    modis_utm_zone = 42  # Set the appropriate UTM zone for MODIS data
+    dates = write_to_excel_modis(
+    modis_folder_path, output_dir, meteo_dir, final_path,options,
+    utm_zone=modis_utm_zone, 
+    )
+    print("Dates processed:", dates)
+else:
+    folder_paths, folder_names = get_folders_in_folder(landsat_dir)
+    write_to_excel(
+    folder_paths, folder_names, output_dir, meteo_dir, final_path, options,
+    )
+
+# excel_file_path = os.path.join(DOCS_DIR, f"{PROVINCE}_helper.xlsx")
+# os.makedirs(DOCS_DIR, exist_ok=True)
+# if not os.path.exists(excel_file_path):
+#     Workbook().save(excel_file_path)
+
+
+# if modis:
+#         dates = write_to_excel_modis(modis_folder_path, base_output_path, meteo_dir, excel_file_path)
+#         print("Dates processed:", dates)
+# else:
+
+#     folder_paths, folder_names = get_folders_in_folder(landsat_folder_path)
+#     write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path)
 
 #=============================================================================================================================
 

@@ -1,0 +1,213 @@
+"""Write the final PySEBAL input workbook using the supplied Excel template."""
+
+import ntpath
+import os
+import re
+import warnings
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
+
+
+_GLDAS_SUFFIXES = {
+    "B": ".0600_Tair_crop_deg_inst.tif",
+    "C": ".Tair_crop_deg_24.tif",
+    "D": ".0600_Rh_crop_percent_inst.tif",
+    "E": ".Rh_crop_percent_24.tif",
+    "G": ".0600_Wind_crop_ms_inst.tif",
+    "H": ".Wind_crop_ms_24.tif",
+    "J": ".SWdown_crop_Wm_24.tif",
+    "M": ".0600_SWdown_crop_Wm_inst.tif",
+}
+_SOIL_FIELDS = (
+    "theta_sat_top", "theta_sat_sub", "theta_res_top", "theta_res_sub",
+    "field_capacity", "wilting_point",
+)
+_LANDSAT_NUMBERS = {"LC08": 8, "LC09": 9}
+_MODIS_PRODUCTS = ("MOD09GA", "MOD11A1", "MOD13Q1")
+_MODIS_FILENAME = re.compile(
+    r"(MOD09GA|MOD11A1|MOD13Q1)\.A([0-9]{7})\.(h[0-9]{2}v[0-9]{2})\..+\.hdf"
+)
+_MISSING_METEO_FILL = PatternFill(fill_type="solid", fgColor="FFFF0000")
+
+
+def _load_template(template_path):
+    workbook = load_workbook(template_path)
+    defaults = {}
+    for sheet in workbook:
+        defaults[sheet.title] = {cell.column_letter: cell.value for cell in sheet[2]}
+        sheet.delete_rows(2, sheet.max_row - 1)
+        for cell in sheet[1]:
+            cell.comment = None
+    return workbook, defaults
+
+
+def _soil_values(defaults, soil_inputs):
+    depletion_and_lue = (defaults["H"], defaults["I"])
+    if soil_inputs is None:
+        return tuple(defaults[column] for column in "BCDEFG") + depletion_and_lue
+
+    missing = [name for name in _SOIL_FIELDS if soil_inputs.get(name) in (None, "")]
+    if missing:
+        raise ValueError(f"Supply soil inputs for {', '.join(missing)}")
+
+    values = (soil_inputs[name] for name in _SOIL_FIELDS)
+    rasters_or_numbers = tuple(
+        os.fspath(value) if isinstance(value, os.PathLike) else value for value in values
+    )
+    return rasters_or_numbers + depletion_and_lue
+
+
+def _join_path(root, *parts):
+    root = os.fspath(root)
+    if ntpath.splitdrive(root)[0]:
+        return ntpath.join(root, *parts)
+    return os.path.join(root, *parts)
+
+
+def _append_run(workbook, run, general, calendar_date, meteo_root, meteo_defaults, soil,
+                *, flag_missing_meteo=False):
+    workbook["General_Input"].append((run, *general))
+    workbook["Soil_Input"].append((run, *soil))
+
+    meteo_dir = _join_path(meteo_root, f"{calendar_date}_out")
+    prefix = f"GLDAS_NOAH025_3H.A{calendar_date}"
+    paths = {
+        column: _join_path(meteo_dir, prefix + suffix)
+        for column, suffix in _GLDAS_SUFFIXES.items()
+    }
+    constants = {column: meteo_defaults[column] for column in "FIKLNO"}
+    meteo = workbook["Meteo_Input"]
+    meteo.append({"A": run, **paths, **constants})
+    if flag_missing_meteo:
+        for column, raster in paths.items():
+            if not os.path.isfile(raster):
+                meteo[f"{column}{run + 1}"].fill = _MISSING_METEO_FILL
+
+
+def _save_workbook(workbook, output_path, template_path):
+    output_path = Path(output_path)
+    if output_path.resolve() == Path(template_path).resolve():
+        raise ValueError("Choose a separate path for the final workbook")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=output_path.parent, suffix=".xlsx", delete=False) as file:
+        temporary_path = Path(file.name)
+    try:
+        workbook.save(temporary_path)
+        temporary_path.replace(output_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    print(f"SEBAL input workbook written to {output_path}")
+
+
+def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path,
+                   *, template_path, dem_path, soil_inputs):
+    """Write one aligned row per LC08 or LC09 scene in the supplied folder lists.
+
+    Pass the province's DEM file as dem_path. Set soil_inputs to a mapping with
+    theta_sat_top, theta_sat_sub, theta_res_top, theta_res_sub, field_capacity,
+    and wilting_point keys. Values can be raster paths or numeric inputs. Use
+    soil_inputs=None to use the template's example soil values for a dry run.
+    """
+    workbook, defaults = _load_template(template_path)
+    soil = _soil_values(defaults["Soil_Input"], soil_inputs)
+    landsat = defaults["Landsat_Input"]
+    landsat_constants = tuple(landsat[column] for column in "DEFGHI")
+    dem = os.fspath(dem_path)
+
+    run = 0
+    seen = set()
+    for folder_path, folder_name in zip(folder_paths, folder_names, strict=True):
+        parts = folder_name.split("_")
+        mission = _LANDSAT_NUMBERS.get(parts[0].upper())
+        if len(parts) == 1 or mission is None:
+            continue
+
+        try:
+            date = parts[3]
+            if len(date) != 8:
+                raise ValueError(date)
+            datetime.strptime(date, "%Y%m%d")
+        except (IndexError, ValueError) as error:
+            raise ValueError(f"Invalid acquisition date in Landsat scene {folder_name!r}") from error
+
+        if folder_name.casefold() in seen:
+            raise ValueError(f"Multiple folders for Landsat scene {folder_name!r}")
+        seen.add(folder_name.casefold())
+        run += 1
+        general = (os.fspath(folder_path), _join_path(base_output_path, folder_name), 1, dem)
+        _append_run(workbook, run, general, date, base_meteo_path, defaults["Meteo_Input"], soil)
+        workbook["Landsat_Input"].append((run, folder_name, mission, *landsat_constants))
+
+    if not run:
+        raise ValueError("No LC08_ or LC09_ scene folders were supplied")
+    _save_workbook(workbook, excel_file_path, template_path)
+
+
+def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_excel,
+                         *, template_path, dem_path, soil_inputs, utm_zone, modis_calibration=None):
+    """Write one row per MOD11A1 date and tile. Return the processed YYYYDDD dates.
+
+    Use the same DEM and soil arguments as write_to_excel. Pass the study area's
+    UTM zone. Optionally supply tscold_min, tscold_max, ndvihot_low, ndvihot_high,
+    and temp_lapse_rate as modis_calibration in that order. The default uses the
+    corresponding Landsat template values for the MODIS reader's H:L inputs.
+    MOD09GA and MOD13Q1 are matched by acquisition date and tile. The writer
+    reports missing matches and leaves those cells blank.
+    """
+    if not isinstance(utm_zone, int) or not 1 <= utm_zone <= 60:
+        raise ValueError("Specify a UTM zone from 1 to 60 for the MODIS study area")
+
+    base_folder = Path(base_folder).resolve()
+    products_by_scene = {}
+    for file in sorted(base_folder.iterdir()):
+        match = _MODIS_FILENAME.fullmatch(file.name)
+        if match and file.is_file():
+            product, day, tile = match.groups()
+            # For repeated deliveries of a product, the latest filename sorts last.
+            products_by_scene.setdefault((day, tile), {})[product] = file.stem
+
+    scenes = [scene for scene, products in products_by_scene.items() if "MOD11A1" in products]
+    if not scenes:
+        raise ValueError(f"No MOD11A1 HDF files found in {base_folder}")
+    tile_counts = Counter(day for day, tile in scenes)
+
+    workbook, defaults = _load_template(template_path)
+    soil = _soil_values(defaults["Soil_Input"], soil_inputs)
+    dem = os.fspath(dem_path)
+    modis = defaults["MODIS_Input"]
+    if modis_calibration is None:
+        modis_calibration = tuple(defaults["Landsat_Input"][column] for column in "EFGHI")
+    elif len(modis_calibration) != 5:
+        raise ValueError("Supply five MODIS calibration values for columns H:L")
+
+    missing_products = []
+    for run, (day, tile) in enumerate(sorted(scenes), start=1):
+        date = datetime.strptime(day, "%Y%j")
+        if date.strftime("%Y%j") != day:
+            raise ValueError(f"Invalid MODIS acquisition date A{day}")
+        output_name = f"{day}_{tile}" if tile_counts[day] > 1 else day
+        general = (str(base_folder), _join_path(base_output_path, output_name), 3, dem)
+        _append_run(workbook, run, general, date.strftime("%Y%m%d"), base_meteo_path,
+                    defaults["Meteo_Input"], soil, flag_missing_meteo=True)
+
+        products = products_by_scene[day, tile]
+        filenames = tuple(products.get(product) for product in _MODIS_PRODUCTS)
+        missing = [product for product in _MODIS_PRODUCTS if product not in products]
+        if missing:
+            missing_products.append(f"A{day}.{tile} ({', '.join(missing)})")
+
+        # The model reads H:L even though the reference only labels A:G.
+        workbook["MODIS_Input"].append(
+            (run, *filenames, modis["E"], modis["F"], utm_zone, *modis_calibration)
+        )
+
+    _save_workbook(workbook, output_excel, template_path)
+    if missing_products:
+        warnings.warn(f"Missing MODIS products for {', '.join(missing_products)}", stacklevel=2)
+    return sorted(tile_counts)
