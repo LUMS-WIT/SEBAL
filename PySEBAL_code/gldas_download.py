@@ -1,80 +1,48 @@
-import datetime
-import os
-from config import BULK_DOWNLOAD, METEO_INDIR, MISSING_DATES, LANDSAT_INDIR
-from utils import download_gldas, validate_gldas
+"""Download GLDAS granules for the selected sensor or configured dates."""
 
-def GLDAS():
-    
-    print('----------------------------------------')
-    print('------- Downloading GLDAS Meteo --------')
-    print('----------------------------------------')
-    
-    if not os.path.exists(METEO_INDIR):
-        os.makedirs(METEO_INDIR)
-        print(f"Directory created: {METEO_INDIR}")
+from datetime import datetime
+from pathlib import Path
 
-    if BULK_DOWNLOAD:
-        print("\nBulk Downloading GLDAS NOAH Meterological data")
-        files = os.listdir(LANDSAT_INDIR)
+import config
+from sebal_excel import find_modis_scenes, modis_calendar_date
+from utils import download_gldas, get_landsat_dates, validate_gldas
 
-        print('Total Meterological Dates to download :', len(files))
 
-        i = 1
-        for tarf in files:
-
-            # Specify the path to the tar archive file you want to untar
-            tar_filename_path = tarf
-            tar_filename = tar_filename_path.split('\\')[-1]
-            date = tar_filename.split("_")[3]
-
-            year = int(date[:4])
-            month = int(date[4:6])
-            day = int(date[-2:])
-
-            input_date = datetime.date(year, month, day)
-
-            outdir = METEO_INDIR + "{}\\".format(date)
-            os.makedirs(outdir, exist_ok=True)
-
-            print( f"\n\t\t\t\t------- Downloading GLDAS for date : {date}, Progress : {i} / {len(files)} ------- \n", )
-            print(outdir)
-            try :
-                download_gldas(input_date, outdir)
-            except:
-                print(f"\nFailed to download {date}")
-            i = i + 1
-
+def _requested_dates():
+    if not config.BULK_DOWNLOAD:
+        dates = config.MISSING_DATES
+    elif config.IMAGE_TYPE == 1:
+        dates = get_landsat_dates(config.LANDSAT_INDIR)
+    elif config.IMAGE_TYPE == 3:
+        dates = [modis_calendar_date(day) for day, _ in find_modis_scenes(config.MODIS_INDIR)]
     else:
-        print("\nDownloading GLDAS NOAH Meterological data for specific date")
+        raise ValueError("Set IMAGE_TYPE to 1 for Landsat or 3 for MODIS")
 
-        for date in MISSING_DATES:
+    if not dates:
+        raise ValueError("No GLDAS dates selected. Check the satellite inputs or MISSING_DATES.")
+    return sorted(set(dates))
 
-            year = int(date[:4])
-            month = int(date[4:6])
-            day = int(date[-2:])
 
-            input_date = datetime.date(year, month, day)
+def GLDAS(dates=None):
+    dates = _requested_dates() if dates is None else dates
+    acquisition_days = [datetime.strptime(date, "%Y%m%d").date() for date in dates]
+    for index, day in enumerate(acquisition_days, 1):
+        date = day.strftime("%Y%m%d")
+        print(f"Downloading GLDAS for {date} ({index}/{len(acquisition_days)})")
+        download_gldas(day, Path(config.METEO_INDIR) / date)
 
-        
-            outdir = METEO_INDIR + "{}\\".format(date)
 
-            print(outdir)
-            try :
-                download_gldas(input_date, outdir)
-            except:
-                print(f"Failed to download {date}")
+def validate(dates=None):
+    dates = _requested_dates() if dates is None else dates
+    return validate_gldas(config.METEO_INDIR, size=config.GLDAS_MIN_SIZE_MB, dates=dates)
 
-        print('\nDownload Completed .........')
 
-def validate():
-
-    print('----------------------------------------')
-    print('------- Validating GLDAS Meteo ---------')
-    print('----------------------------------------')
-
-    validate_gldas(METEO_INDIR, LANDSAT_INDIR, count=8, size= 145)
+def main():
+    dates = _requested_dates()
+    GLDAS(dates)
+    if validate(dates) != "sat":
+        raise SystemExit("GLDAS validation found incomplete or missing dates")
 
 
 if __name__ == "__main__":
-    GLDAS()
-    validate()
+    main()

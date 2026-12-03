@@ -1,32 +1,33 @@
-from config import LANDSAT_INDIR
-from utils import untar_bulk, validate_landsat, remove_tar
+"""Extract and validate the configured Landsat 8/9 scenes."""
+
+import config
+from utils import remove_tar, untar_bulk, validate_landsat
+
 
 def unzip_landsat():
-    print('-----------------------------------------')
-    print('------- Unziping Landsat8/9 Data --------')
-    print('-----------------------------------------')    
+    print("Extracting Landsat archives")
+    untar_bulk(config.LANDSAT_INDIR)
 
-    untar_bulk(LANDSAT_INDIR)
 
 def validate():
-    print('\n-----------------------------------------')
-    print('------ Validating Landsat8/9 Data -------')
-    print('-----------------------------------------')
+    return validate_landsat(
+        config.LANDSAT_INDIR,
+        count=config.LANDSAT_MIN_FILES,
+        size=config.LANDSAT_MIN_SIZE_MB,
+    )
 
-    status = validate_landsat(LANDSAT_INDIR, count=24, size= 1010)
-    return status
 
 def removing():
-    print('\n-----------------------------------------')
-    print('--------- Removing tar Files ------------')
-    print('-----------------------------------------')
-    remove_tar(LANDSAT_INDIR)
+    remove_tar(config.LANDSAT_INDIR)
+
+
+def main():
+    unzip_landsat()
+    if validate() != "sat":
+        raise SystemExit("Landsat validation found incomplete or missing scenes")
+    if config.REMOVE_LANDSAT_ARCHIVES:
+        removing()
+
 
 if __name__ == "__main__":
-    
-    unzip_landsat()
-    status = validate()
-    if status == 'sat':
-        removing()
-    else:
-        print('\nWARNING!!! Some Files Missing in tar files')
+    main()

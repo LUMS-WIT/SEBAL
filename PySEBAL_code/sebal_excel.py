@@ -14,14 +14,14 @@ from openpyxl.styles import PatternFill
 
 
 _GLDAS_SUFFIXES = {
-    "B": ".0600_Tair_crop_deg_inst.tif",
+    "B": ".{overpass}_Tair_crop_deg_inst.tif",
     "C": ".Tair_crop_deg_24.tif",
-    "D": ".0600_Rh_crop_percent_inst.tif",
+    "D": ".{overpass}_Rh_crop_percent_inst.tif",
     "E": ".Rh_crop_percent_24.tif",
-    "G": ".0600_Wind_crop_ms_inst.tif",
+    "G": ".{overpass}_Wind_crop_ms_inst.tif",
     "H": ".Wind_crop_ms_24.tif",
     "J": ".SWdown_crop_Wm_24.tif",
-    "M": ".0600_SWdown_crop_Wm_inst.tif",
+    "M": ".{overpass}_SWdown_crop_Wm_inst.tif",
 }
 _SOIL_RASTERS = {
     "theta_sat_top": "WCsat_M_250m_TOPSOIL_crop.tif",
@@ -84,14 +84,14 @@ def _join_path(root, *parts):
 
 
 def _append_run(workbook, run, general, calendar_date, meteo_root, meteo_defaults, soil,
-                *, flag_missing_meteo=False):
+                *, meteo_overpass, flag_missing_meteo=False):
     workbook["General_Input"].append((run, *general))
     workbook["Soil_Input"].append((run, *soil))
 
     meteo_dir = _join_path(meteo_root, f"{calendar_date}_out")
     prefix = f"GLDAS_NOAH025_3H.A{calendar_date}"
     paths = {
-        column: _join_path(meteo_dir, prefix + suffix)
+        column: _join_path(meteo_dir, prefix + suffix.format(overpass=meteo_overpass))
         for column, suffix in _GLDAS_SUFFIXES.items()
     }
     constants = {column: meteo_defaults[column] for column in "FIKLNO"}
@@ -120,7 +120,7 @@ def _save_workbook(workbook, output_path, template_path):
 
 
 def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path,
-                   *, template_path, dem_path, soil_inputs):
+                   *, template_path, dem_path, soil_inputs, meteo_overpass="0600"):
     """Write one aligned row per LC08 or LC09 scene in the supplied folder lists.
 
     Pass the province's DEM file as dem_path. Set soil_inputs to a mapping with
@@ -158,7 +158,8 @@ def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path
         if ntpath.splitdrive(input_path)[0]:
             input_path = PureWindowsPath(input_path).as_posix()
         general = (input_path, _join_path(base_output_path, folder_name), 1, dem)
-        _append_run(workbook, run, general, date, base_meteo_path, defaults["Meteo_Input"], soil)
+        _append_run(workbook, run, general, date, base_meteo_path, defaults["Meteo_Input"], soil,
+                    meteo_overpass=meteo_overpass)
         workbook["Landsat_Input"].append((run, folder_name, mission, *landsat_constants))
 
     if not run:
@@ -166,8 +167,33 @@ def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path
     _save_workbook(workbook, excel_file_path, template_path)
 
 
+def find_modis_scenes(base_folder):
+    """Return available MODIS product stems for each MOD11A1 date and tile."""
+    products_by_scene = {}
+    for file in sorted(Path(base_folder).iterdir()):
+        match = _MODIS_FILENAME.fullmatch(file.name)
+        if match and file.is_file():
+            product, day, tile = match.groups()
+            # For repeated deliveries of a product, the latest filename sorts last.
+            products_by_scene.setdefault((day, tile), {})[product] = file.stem
+
+    scenes = {scene: products for scene, products in products_by_scene.items() if "MOD11A1" in products}
+    if not scenes:
+        raise ValueError(f"No MOD11A1 HDF files found in {base_folder}")
+    return scenes
+
+
+def modis_calendar_date(day):
+    """Convert a MODIS YYYYDDD date to the calendar date used by GLDAS."""
+    date = datetime.strptime(day, "%Y%j")
+    if date.strftime("%Y%j") != day:
+        raise ValueError(f"Invalid MODIS acquisition date A{day}")
+    return date.strftime("%Y%m%d")
+
+
 def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_excel,
-                         *, template_path, dem_path, soil_inputs, utm_zone, modis_calibration=None):
+                         *, template_path, dem_path, soil_inputs, utm_zone, modis_calibration=None,
+                         meteo_overpass="0600"):
     """Write one row per MOD11A1 date and tile. Return the processed YYYYDDD dates.
 
     Use the same DEM and soil arguments as write_to_excel. Pass the study area's
@@ -181,17 +207,8 @@ def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_
         raise ValueError("Specify a UTM zone from 1 to 60 for the MODIS study area")
 
     base_folder = Path(base_folder).resolve()
-    products_by_scene = {}
-    for file in sorted(base_folder.iterdir()):
-        match = _MODIS_FILENAME.fullmatch(file.name)
-        if match and file.is_file():
-            product, day, tile = match.groups()
-            # For repeated deliveries of a product, the latest filename sorts last.
-            products_by_scene.setdefault((day, tile), {})[product] = file.stem
-
-    scenes = [scene for scene, products in products_by_scene.items() if "MOD11A1" in products]
-    if not scenes:
-        raise ValueError(f"No MOD11A1 HDF files found in {base_folder}")
+    products_by_scene = find_modis_scenes(base_folder)
+    scenes = sorted(products_by_scene)
     tile_counts = Counter(day for day, tile in scenes)
 
     workbook, defaults = _load_template(template_path)
@@ -204,14 +221,12 @@ def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_
         raise ValueError("Supply five MODIS calibration values for columns H:L")
 
     missing_products = []
-    for run, (day, tile) in enumerate(sorted(scenes), start=1):
-        date = datetime.strptime(day, "%Y%j")
-        if date.strftime("%Y%j") != day:
-            raise ValueError(f"Invalid MODIS acquisition date A{day}")
+    for run, (day, tile) in enumerate(scenes, start=1):
+        date = modis_calendar_date(day)
         output_name = f"{day}_{tile}" if tile_counts[day] > 1 else day
         general = (base_folder.as_posix(), _join_path(base_output_path, output_name), 3, dem)
-        _append_run(workbook, run, general, date.strftime("%Y%m%d"), base_meteo_path,
-                    defaults["Meteo_Input"], soil, flag_missing_meteo=True)
+        _append_run(workbook, run, general, date, base_meteo_path,
+                    defaults["Meteo_Input"], soil, meteo_overpass=meteo_overpass, flag_missing_meteo=True)
 
         products = products_by_scene[day, tile]
         filenames = tuple(products.get(product) for product in _MODIS_PRODUCTS)

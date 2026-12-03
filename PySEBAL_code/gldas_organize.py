@@ -1,93 +1,55 @@
-import os
+"""Move separately downloaded GLDAS NetCDF granules into date folders."""
+
+from datetime import datetime
+from filecmp import cmp
+from pathlib import Path
 import re
 import shutil
 
-from config import METEO_INDIR_TEMP, METEO_INDIR
+import config
+from utils import validate_gldas
 
-# LOGIC
-# 1. read all the files in the folder and extract dates
-# 2. make folder for each date in desired directory
-# 3. move same dates files to corresponding dates
-# 4. verfiy and remove the initial folder
 
-def get_folder_size(folder_path):
-    total_size = 0
-    for dirpath, dirnames, filenames in os.walk(folder_path):
-        for filename in filenames:
-            file_path = os.path.join(dirpath, filename)
-            total_size += os.path.getsize(file_path)
-    return total_size
+_FILENAME = re.compile(r"GLDAS_NOAH025_3H\.A([0-9]{8})\.[0-9]{4}\.021\.nc4")
 
-def validate(indir, count = 8, size = 145):
-
-    print('----------------------------------------')
-    print('------- Validating GLDAS Meteo ---------')
-    print('----------------------------------------')
-
-        # Check if the specified path is a directory
-    if os.path.isdir(indir):
-        for folder_name in os.listdir(indir):
-            folder_path = os.path.join(indir, folder_name)
-
-            # Check if the item in the directory is a sub-directory
-            if os.path.isdir(folder_path):
-                # List all files in the sub-directory and count them
-                files = [f for f in os.listdir(folder_path) if os.path.isfile(os.path.join(folder_path, f))]
-                file_count = len(files)
-                folder_size = get_folder_size(folder_path) / (1024 * 1024)
-
-                if file_count < count:
-                    print(f"Folder: {folder_name}, Number of Files: {file_count}")
-                elif file_count == count and folder_size < size:
-                    print(f"Folder: {folder_name}, Number of Files: {file_count}, Size (MB): {folder_size:.2f} MB")
-                else:
-                    print(f"Folder: {folder_name}, SAT")
 
 def organize_files_by_date(source_folder, destination_base_folder):
+    source_folder = Path(source_folder)
+    destination_base_folder = Path(destination_base_folder)
+    if not source_folder.is_dir():
+        print(f"No GLDAS staging folder at {source_folder}")
+        return
 
-    print('----------------------------------------')
-    print('------- Organizing GLDAS Meteo ---------')
-    print('----------------------------------------')
+    for source in sorted(source_folder.iterdir()):
+        match = _FILENAME.fullmatch(source.name)
+        if not source.is_file() or match is None:
+            continue
 
-    # Regular expression to extract the date from the file name
-    date_pattern = re.compile(r'\.A(\d{8})\.')
-    
-    # Dictionary to hold files categorized by date
-    files_by_date = {}
+        date = match[1]
+        datetime.strptime(date, "%Y%m%d")
+        destination_dir = destination_base_folder / date
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / source.name
+        if source.resolve() == destination.resolve():
+            continue
+        if destination.exists():
+            if not cmp(source, destination, shallow=False):
+                raise FileExistsError(f"Different GLDAS file already exists at {destination}")
+            continue
 
-    # Step 1: Read all files in the folder and extract dates
-    for file_name in os.listdir(source_folder):
-        match = date_pattern.search(file_name)
-        if match:
-            date = match.group(1)  # Extracted date (e.g., "20231208")
-            if date not in files_by_date:
-                files_by_date[date] = []
-            files_by_date[date].append(file_name)
+        shutil.move(source, destination)
+        print(f"Moved {source.name} to {destination_dir}")
 
-    # Step 2: Make folder for each date in the desired directory
-    for date, files in files_by_date.items():
-        date_folder_path = os.path.join(destination_base_folder, date)
-        os.makedirs(date_folder_path, exist_ok=True)
-        
-        # Step 3: Move same date files to the corresponding date folder
-        for file_name in files:
-            source_file_path = os.path.join(source_folder, file_name)
-            destination_file_path = os.path.join(date_folder_path, file_name)
-            shutil.move(source_file_path, destination_file_path)
-            print(f"Moved {file_name} to {date_folder_path}")
 
-    # Step 4: Verify if the source folder is empty
-    remaining_files = os.listdir(source_folder)
-    if not remaining_files:
-        print(f"All files have been moved. Deleting empty source folder: {source_folder}")
-        os.rmdir(source_folder)
-    else:
-        print(f"The source folder is not empty. Remaining files:")
-        for file in remaining_files:
-            print(file)
+def validate(indir, count=8, size=145):
+    return validate_gldas(indir, count=count, size=size)
+
+
+def main():
+    organize_files_by_date(config.METEO_INDIR_TEMP, config.METEO_INDIR)
+    if validate(config.METEO_INDIR, size=config.GLDAS_MIN_SIZE_MB) != "sat":
+        raise SystemExit("GLDAS validation found incomplete or missing date folders")
 
 
 if __name__ == "__main__":
-    
-    organize_files_by_date(METEO_INDIR_TEMP, METEO_INDIR)
-    validate(METEO_INDIR)
+    main()

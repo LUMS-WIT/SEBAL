@@ -1,48 +1,43 @@
-#------------------------------------------
-#------------- Shape Files ----------------
-#------------------------------------------
+"""Settings for the standalone PySEBAL processing scripts."""
 
-shapefile_swf = 'D:\SEBAL\datasets\shapefiles\SWF\swf.shp'
-shapefile_usris = rf'D:\SEBAL\datasets\dem\calibrations\US-RIs\shapefile\US-RIs-2.shp'
-shapefile_usrc = rf'D:\SEBAL\datasets\dem\calibrations\US-Src\shapefile\US-Src.shp'
+from pathlib import Path
 
-SHAPEFILE = shapefile_usrc
 
-#------------------------------------------
-#------------- Landsat 8/9 ----------------
-#------------------------------------------
+SEBAL_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = SEBAL_DIR.parent / "dataset"
+DOCS_INDIR = SEBAL_DIR / "PySEBAL_dev" / "docs"
 
-landsat_swf = 'D:\SEBAL\datasets\landsat\swf\\'
-LANDSAT_INDIR = landsat_swf
+PROVINCE = "sindh"
+IMAGE_TYPE = 1  # 1 = Landsat, 3 = MODIS
 
-MODIS_INDIR = 'D:\SEBAL\datasets\MODIS\\rabi_2023_24\\'
+_STUDY_AREAS = {
+    "sindh": ("Sangher/gharo.shp", "gharo.tif", 42),
+    "punjab": ("Khanewal/2L10R.shp", "2L10R.tif", 43),
+}
+_shape, _dem, MODIS_UTM_ZONE = _STUDY_AREAS[PROVINCE]
+SHAPEFILE = DATA_DIR / "shapefiles" / _shape
+DEM_PATH = DATA_DIR / "dem" / PROVINCE / _dem
 
-#------------------------------------------
-#------------- Meteo Files ----------------
-#------------------------------------------
+LANDSAT_INDIR = DATA_DIR / "landsat" / PROVINCE
+LANDSAT_MIN_FILES = 24
+LANDSAT_MIN_SIZE_MB = 1010
+REMOVE_LANDSAT_ARCHIVES = False
 
-BULK_DOWNLOAD = True
-# METEO_INDIR = 'D:\SEBAL\datasets\meteo\swf\\'
-METEO_INDIR_TEMP = 'D:\SEBAL\datasets\meteo\swf_mod\GLDAS_NOAH025_3H_2.1-20240822_074759\\'
-METEO_INDIR = 'D:\SEBAL\datasets\meteo\swf_mod\\'
-MISSING_DATES = ['20231208', '20231216']
+MODIS_INDIR = DATA_DIR / "modis"
 
-# MOD09GA is associated with the Terra satellite (0530 GMT) ~ landsatoverpass
-LANDSAT_OVERPASS = "0600"
-BULK_PROCESSING = True
+METEO_INDIR = DATA_DIR / "meteo" / PROVINCE
+METEO_INDIR_TEMP = METEO_INDIR / "incoming"  # Staging folder for separately downloaded NC4 files.
+BULK_DOWNLOAD = True  # Use dates from the configured Landsat or MODIS inputs.
+BULK_PROCESSING = True  # Process YYYYMMDD folders in METEO_INDIR.
+MISSING_DATES = []  # YYYYMMDD strings used when either bulk option is False.
+LANDSAT_OVERPASS = "0600"  # UTC GLDAS slot used for instantaneous rasters for both sensors.
+GLDAS_MIN_SIZE_MB = 145
 
-#------------------------------------------
-#------------- HiHydroSoil ----------------
-#------------------------------------------
+SOIL_RASTER_DIR = DATA_DIR / "soil" / "pakistan"  # Prepared soil fractions read by the Excel writer.
+SOIL_INDIR = SOIL_RASTER_DIR
+SOIL_OUTDIR = DATA_DIR / "soil" / PROVINCE
+SOIL_SHAPEFILE = SHAPEFILE
+SOIL_SCALE_FACTOR = 1.0  # Use 0.0001 when SOIL_INDIR contains raw, integer HiHydroSoil data.
 
-SOIL_INDIR = "D:\SEBAL\datasets\soil\HiHydroSoil_250m\Top_Subsoil\\"
-# SOIL_OUTDIR = "D:\SEBAL\datasets\soil\\"
-SOIL_OUTDIR = "D:\SEBAL\datasets\soil\calibrations\Src\\"
-
-# #------------------------------------------
-# #------------- Excel Helper ---------------
-# #------------------------------------------
-
-DOCS_INDIR = "D:\SEBAL\PySEBAL_dev\docs\\"
-SEBAL_OUTDIR = "D:\SEBAL\datasets\SEBAL_out\swf\\"
-IMAGE_TYPE = 3
+SEBAL_OUTDIR = DATA_DIR / "SEBAL_out" / PROVINCE
+TEMPLATE_PATH = DOCS_INDIR / "InputEXCEL_v3_3_7_WIN.xlsx"

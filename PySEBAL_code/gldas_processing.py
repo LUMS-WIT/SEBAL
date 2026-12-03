@@ -1,95 +1,63 @@
-import os, glob
-import shutil
-import datetime
+"""Crop GLDAS and compute instantaneous and daily GeoTIFFs for PySEBAL."""
 
-from utils import netCDF_to_tif, crop_region, crop_region_subpixel, get_meteo
-from config import LANDSAT_OVERPASS, SHAPEFILE, METEO_INDIR, BULK_PROCESSING, MISSING_DATES
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-def meteo_processing (indir, outdir, shapefile, ncdate = "A20210609"):
+import config
+from utils import (
+    GLDAS_TIMES, crop_region, crop_region_subpixel, get_gldas_dates, get_meteo,
+    netCDF_to_tif,
+)
 
-    # Landsat 8 / 9 overpass ~ 5:45
-    # Modis "Terra" overapss ~ 6:15 / 05:43 (Needs validation)
-    # Modis "Aqua" overpass ~ 8:15 and 21:35 (alternating days)
 
-    satoverpass = LANDSAT_OVERPASS
-    params = ['Tair', 'Psurf', 'Wind', 'SWdown', 'Rh']
-    
-    # Create or empty output folder	
-    tempdir = outdir + "temp\\"	
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)
-    os.makedirs(tempdir)     
-    
-    print('----------------------------------------')
-    print('------ Converting NetCDF to Tif --------')
-    print('----------------------------------------')
-    
-    # step 1 : convert Netcdf to tiff
-    # todo : make date automatic
-    netCDF_to_tif(indir, tempdir, ncdate)
+def meteo_processing(indir, outdir, shapefile, ncdate="A20210609"):
+    outdir = Path(outdir)
+    if config.LANDSAT_OVERPASS not in GLDAS_TIMES:
+        raise ValueError(f"Set LANDSAT_OVERPASS to one of {', '.join(GLDAS_TIMES)}")
 
-    print('----------------------------------------')
-    print('-------- Extracting the Region ---------')
-    print('----------------------------------------')
+    outdir.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=outdir.parent) as temporary:
+        work = Path(temporary)
+        converted = work / "converted"
+        cropped = work / "cropped"
+        products = work / "products"
+        for folder in (converted, cropped, products):
+            folder.mkdir()
 
-    # step 2 : crop the region
-    try:
-        # TODO: Outphase crop_region with subpixel to use gdal.translate for region cropping 
-        crop_region(tempdir, tempdir, shapefile)
-    except:
-        print('Shapefile is sub-pixel. Modifying to include atleast one pixel')
-        crop_region_subpixel(tempdir, tempdir, shapefile)
+        netCDF_to_tif(indir, converted, ncdate)
+        try:
+            crop_region(converted, cropped, shapefile)
+        except RuntimeError:
+            print("Trying a pixel-aligned crop for the GLDAS study area")
+            cropped = work / "pixel_crop"
+            cropped.mkdir()
+            crop_region_subpixel(converted, cropped, shapefile)
 
-    print('--------------------------------------------------')
-    print('--- Generating Instantanous and Daily Averages ---')
-    print('--------------------------------------------------')
-    
-    # step 3 : get instantenous and daily averages  
-    for param in params:
-        print('------------------------------------------')
-        print('------- Generating Maps for %s -------' %(param))
-        print('------------------------------------------')
-        get_meteo(tempdir, outdir, satoverpass, param= param)
-        
-    # step 4 : clear temp files
-    print('----------------------------------------')
-    print('-------- Removing Temp Files -----------')
-    print('----------------------------------------')
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)        
-    print('-------- Done : Good Job -----------')
+        # Relative humidity uses air temperature and pressure from the preceding steps.
+        for parameter in ("Tair", "Psurf", "Wind", "SWdown", "Rh"):
+            print(f"Generating GLDAS maps for {parameter}")
+            get_meteo(cropped, products, config.LANDSAT_OVERPASS, param=parameter)
 
-    return
+        outdir.mkdir(exist_ok=True)
+        for raster in products.glob("*.tif"):
+            raster.replace(outdir / raster.name)
+    print(f"Wrote GLDAS rasters to {outdir}")
+
+
+def main():
+    meteo_dir = Path(config.METEO_INDIR)
+    dates = get_gldas_dates(meteo_dir) if config.BULK_PROCESSING else config.MISSING_DATES
+    if not dates:
+        raise ValueError("No GLDAS dates selected. Check METEO_INDIR or MISSING_DATES.")
+    for date in dates:
+        datetime.strptime(date, "%Y%m%d")
+        print(f"Processing GLDAS for {date}")
+        meteo_processing(
+            meteo_dir / date, meteo_dir / f"{date}_out", config.SHAPEFILE,
+            ncdate=f"A{date}",
+        )
+
 
 if __name__ == "__main__":
-
-    startTime_meteo = datetime.datetime.now()
-    indir_meteo = METEO_INDIR
-    
-    if BULK_PROCESSING:
-        print("Bulk Processing Meterological data based on input dir")
-        
-        folders = glob.glob(indir_meteo + "*\\", recursive = True)
-        total_folders = len(folders)
-        i = 1
-        for indir in folders:
-            
-            name = indir.split("\\")[-2] # last one is blank space
-            ncdate = "A" +  name
-
-            print( f"\n\t\t\t\t------- Processing GLDAS for date : {name}, Total Processed : {i} / {total_folders} ------- \n", )
-
-            outdir = indir_meteo + name + "_out\\"
-            meteo_processing (indir, outdir, SHAPEFILE, ncdate=ncdate)
-            i = i + 1
-
-    else:
-        for date in MISSING_DATES:
-            ncdate = "A" +  date
-            indir = METEO_INDIR  + "{}\\".format(date)
-            outdir = METEO_INDIR + "{}_out\\".format(date)
-
-            meteo_processing (indir, outdir, SHAPEFILE, ncdate=ncdate)
-
-    print('\n Meteorological Processing Execution time :', datetime.datetime.now() - startTime_meteo)
-
+    main()
