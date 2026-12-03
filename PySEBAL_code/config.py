@@ -33,9 +33,10 @@ MISSING_DATES = []  # YYYYMMDD strings used when either bulk option is False.
 LANDSAT_OVERPASS = "0600"  # UTC GLDAS slot used for instantaneous rasters for both sensors.
 GLDAS_MIN_SIZE_MB = 145
 
-SOIL_RASTER_DIR = DATA_DIR / "soil" / "pakistan"  # Prepared soil fractions read by the Excel writer.
-SOIL_INDIR = SOIL_RASTER_DIR
-SOIL_OUTDIR = DATA_DIR / "soil" / PROVINCE
+SOIL_PAKISTAN_DIR = DATA_DIR / "soil" / "pakistan"  # Source of prepared soil fractions.
+SOIL_RASTER_DIR = DATA_DIR / "soil" / PROVINCE  # Provincial maps read by the Excel writer.
+SOIL_INDIR = SOIL_PAKISTAN_DIR
+SOIL_OUTDIR = SOIL_RASTER_DIR
 SOIL_SHAPEFILE = SHAPEFILE
 SOIL_SCALE_FACTOR = 1.0  # Use 0.0001 when SOIL_INDIR contains raw, integer HiHydroSoil data.
 

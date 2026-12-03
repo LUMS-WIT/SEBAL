@@ -161,13 +161,13 @@ IMAGE_TYPE = 1      # 1 for Landsat, 3 for MODIS
 
 4. **Processing of HiHydroSoil Data**
 
-   The workbook uses the six prepared rasters in `SOIL_RASTER_DIR`, which defaults to `dataset/soil/pakistan/`. If they are already available, run the soil script when you need separate provincial crops. Its default factor of `1.0` preserves the prepared fractions.
+   Run the soil script to crop the prepared Pakistan rasters to the selected study area. It reads `dataset/soil/pakistan/` and writes to `dataset/soil/<province>/` by default. The default factor of `1.0` preserves the prepared fractions.
 
    To prepare the Pakistan rasters from raw integer inputs, set the source, Pakistan boundary, output directory, and scale in [config.py](PySEBAL_code/config.py).
 
    ```python
    SOIL_INDIR = DATA_DIR / "soil" / "HiHydroSoil_250m" / "Top_Subsoil"
-   SOIL_OUTDIR = SOIL_RASTER_DIR
+   SOIL_OUTDIR = SOIL_PAKISTAN_DIR
    SOIL_SHAPEFILE = DATA_DIR / "shapefiles" / "Pakistan" / "gadm41_PAK_shp" / "gadm41_PAK_0.shp"
    SOIL_SCALE_FACTOR = 0.0001
    ```
@@ -176,7 +176,7 @@ IMAGE_TYPE = 1      # 1 for Landsat, 3 for MODIS
    python PySEBAL_code/soil_processing.py
    ```
 
-   The workbook uses the resulting `*_crop.tif` rasters for saturated and residual moisture in topsoil and subsoil, plus topsoil field capacity and wilting point. Subsoil field-capacity and wilting-point rasters are optional for the workbook.
+   If you prepare the Pakistan rasters first, restore the default soil settings and run the soil script again for your province. The workbook reads the six provincial `*_crop.tif` maps from `SOIL_RASTER_DIR` for saturated and residual moisture in topsoil and subsoil, plus topsoil field capacity and wilting point. Subsoil field-capacity and wilting-point rasters are optional for the workbook.
 
 5. **Generating the final Excel workbook**
 
@@ -195,18 +195,7 @@ IMAGE_TYPE = 1      # 1 for Landsat, 3 for MODIS
 1. Set `PROVINCE` in `main.py`. Check its `shapefile` and `dem_dir` paths. The current selections use `CCA_extent.shp` and `CCA_extent.tif`. If you use the standalone scripts for preparation, match their province and sensor settings to the run in `main.py`.
 2. Set `modis = False` for Landsat or `modis = True` for MODIS. For MODIS, set `modis_folder_path = DATA_DIR / "modis"` or point it at your HDF directory and set `modis_utm_zone` for the study area. Use zone 42 for the current Sindh study area or zone 43 for the current Punjab study area.
 3. Keep `meteo_bulk_processing = True` to process the dated folders using the repository-relative paths. The embedded meteorology step uses the 06:00 UTC slot. For a single date, set it to `False` and update the manual input directory, output directory, and `ncdate` together.
-4. The current `main.py` still uses legacy temporary paths, a soil file pattern that misses the default folder, and a scale for raw integer soils. To run it with prepared soil, use the following temporary path in both preprocessing routines.
-
-   ```python
-   tempdir = os.path.join(outdir, "temp")
-   ```
-
-   In the soil routine, search the prepared input folder and keep the existing fractions with these settings.
-
-   ```python
-   path = os.path.join(indir, "**", "*.tif")
-   soil_downscaling(tempdir, outdir, factor=1.0)
-   ```
+4. The soil step crops the prepared Pakistan rasters to `dataset/soil/<province>/` with a factor of `1.0`. Workbook generation uses those provincial maps.
 
 Run from the repository root.
 

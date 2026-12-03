@@ -177,7 +177,8 @@ def validate_gldas(indir, landsat_indir=None, count=8, size=145, *, dates=None):
 def crop_region_basic(filename, outdir, shapefile):
     """Crop a soil GeoTIFF to the supplied shapefile."""
     filename = Path(filename)
-    output = Path(outdir) / f"{filename.stem}_crop.tif"
+    stem = filename.stem.removesuffix("_crop")
+    output = Path(outdir) / f"{stem}_crop.tif"
     source = gdal.Open(str(filename))
     cropped = gdal.Warp(
         str(output), source, cutlineDSName=os.fspath(shapefile),

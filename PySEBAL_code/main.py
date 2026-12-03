@@ -6,6 +6,7 @@ from osgeo_utils.gdal_calc import Calc
 from pathlib import Path
 from utils import *
 from sebal_excel import soil_inputs_from_directory, write_to_excel, write_to_excel_modis
+from soil_processing import soil_processing
 
 SEBAL_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = SEBAL_DIR.parent / "dataset"
@@ -242,52 +243,9 @@ print('\n Meteorological Processing Execution time :', datetime.datetime.now() -
 print('---------------------------------------------')
 print('------- HiHydro Soil Data Processing --------')
 print('---------------------------------------------')
-# soil processing (HiHydro)
-
-def soil_processing (indir, outdir, shapefile):
-
-
-    # Create or empty output folder	
-    tempdir = outdir + "temp\\"	
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)
-    os.makedirs(tempdir)
-
-    print('----------------------------------------')
-    print('-------- Extracting the Region ---------')
-    print('----------------------------------------')
-
-    # step 1 : Perform Region Cropping
-    # read from indir and save in tempdir
-    path = indir + './**/*.tif'
-    files = glob.glob(path, recursive=True)
-    for filename in files:
-          crop_region_basic(filename, tempdir, shapefile)
-
-    print('----------------------------------------')
-    print('-------- Downscaling Soil Data ---------')
-    print('----------------------------------------')
-
-    # step 2 : Perform Downscaling
-    # read from tempdir and save in indir
-    soil_downscaling(tempdir, outdir, factor = 0.0001)
-
-    
-    print('----------------------------------------')
-    print('-------- Removing Temp Files -----------')
-    print('----------------------------------------')
-    
-    # step 3 : Delete tempdir
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)
-    
-    print('-------- Done : Good Job -----------')
-
-    return
-
+# The Pakistan input maps already contain volumetric fractions.
 indir_soil = os.path.join(SOIL_DIR, "pakistan")
-outdir_soil = soil_dir + os.sep
-soil_processing(indir_soil, outdir_soil, shapefile)
+soil_processing(indir_soil, soil_dir, shapefile, scale_factor=1.0)
 
 
 #=============================================================================================================================
@@ -307,8 +265,7 @@ final_path = os.path.join(DOCS_DIR, f"{PROVINCE}_{sensor}_input.xlsx")
 options = {
     "template_path": os.path.join(DOCS_DIR, "InputEXCEL_v3_3_7_WIN.xlsx"),
     "dem_path": dem_dir,
-    # PySEBAL aligns the prepared Pakistan rasters to the province DEM.
-    "soil_inputs": soil_inputs_from_directory(os.path.join(SOIL_DIR, "pakistan")),
+    "soil_inputs": soil_inputs_from_directory(soil_dir),
 }
 if modis:
     modis_utm_zone = 42  # Set the appropriate UTM zone for MODIS data
