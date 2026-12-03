@@ -17,28 +17,28 @@ SOIL_DIR = os.path.join(DATA_DIR, "soil")
 OUTPUT_DIR = os.path.join(DATA_DIR, "SEBAL_out")
 DEM_DIR = os.path.join(DATA_DIR, "dem")
 
-PROVINCE = "punjab"
+PROVINCE = "punjab"  # Options: "sindh" or "punjab"
 
-shapefile_PAK = os.path.join(SHAPEFILES_DIR, "Pakistan", "gadm41_PAK_shp", "gadm41_PAK_0.shp")
-shapefile_khanewal = os.path.join(SHAPEFILES_DIR, "Khanewal", "khanewal.shp")
-shapefile_sangher = os.path.join(SHAPEFILES_DIR, "Sangher", "sangher.shp")
-shapefile_2L10R = os.path.join(SHAPEFILES_DIR, "Khanewal", "2L10R.shp")
-shapefile_gharo = os.path.join(SHAPEFILES_DIR, "Sangher", "gharo.shp")
+# shapefile_PAK = os.path.join(SHAPEFILES_DIR, "Pakistan", "gadm41_PAK_shp", "gadm41_PAK_0.shp")
+# shapefile_khanewal = os.path.join(SHAPEFILES_DIR, "Khanewal", "khanewal.shp")
+# shapefile_sangher = os.path.join(SHAPEFILES_DIR, "Sangher", "sangher.shp")
+# shapefile_2L10R = os.path.join(SHAPEFILES_DIR, "Khanewal", "2L10R.shp")
+# shapefile_gharo = os.path.join(SHAPEFILES_DIR, "Sangher", "gharo.shp")
 
 if PROVINCE == "sindh":
-    shapefile = shapefile_gharo
+    shapefile = os.path.join(SHAPEFILES_DIR, "Sangher", "CCA_extent.shp")
     landsat_dir = os.path.join(LANDSAT_DIR, "sindh")
     meteo_dir = os.path.join(METEO_DIR, "sindh")
     soil_dir = os.path.join(SOIL_DIR, "sindh")
     output_dir = os.path.join(OUTPUT_DIR, "sindh")
-    dem_dir = os.path.join(DEM_DIR, "sindh", "gharo.tif")
+    dem_dir = os.path.join(DEM_DIR, "sindh", "CCA_extent.tif")
 elif PROVINCE == "punjab":
-    shapefile = shapefile_2L10R
+    shapefile = os.path.join(SHAPEFILES_DIR, "Khanewal", "CCA_extent.shp")
     landsat_dir = os.path.join(LANDSAT_DIR, "punjab")
     meteo_dir = os.path.join(METEO_DIR, "punjab")
     soil_dir = os.path.join(SOIL_DIR, "punjab")
     output_dir = os.path.join(OUTPUT_DIR, "punjab")
-    dem_dir = os.path.join(DEM_DIR, "punjab", "2L10R.tif")
+    dem_dir = os.path.join(DEM_DIR, "punjab", "CCA_extent.tif")
 
 
 """ print('-----------------------------------------')

@@ -33,9 +33,9 @@ from pyproj import Proj, transform
 import warnings
 import glob
 
-output_biomass = False
+output_biomass = True
 output_soil_moisture = True
-output_vegetation = False       # except NDVI, surface_temp
+output_vegetation = True       # except NDVI, surface_temp
 output_evapotranspiration = True
 
 CALIBRATIONS = False
