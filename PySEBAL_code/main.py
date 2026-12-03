@@ -1,41 +1,63 @@
 from osgeo import gdal
 import numpy as np
 import os, glob, shutil, sys, requests, datetime
+from openpyxl import Workbook
 from osgeo_utils.gdal_calc import Calc
 
 from utils import *
 
+# NOTE: the GLDAS processing covers less then 1 pixel within CCA; cannot process at the CCA level
 
-shapefile_PAK = 'F:\SEBAL\shapefiles\Pakistan\gadm41_PAK_shp\gadm41_PAK_0.shp'
-shapefile_LBDC_149039 = r'D:\\Hamza\\SEBAL\\shapefiles\\LBDC\\149039\\ALPSMLC30_LBDC_149039_sub_v2.shp'
-shapefile_LBDC_150039 = r'D:\\Hamza\\SEBAL\\shapefiles\\LBDC\\150039\\ALPSMLC30_LBDC_150039_sub_v3.shp'
-shapefile_mmm = 'D:\Hamza\SEBAL\shapefiles\Def_mmm\def_test_extent.shp'
+DATA_DIR = r"D:\FAO\dataset"
+DOCS_DIR = r"D:\FAO\SEBAL\PySEBAL_dev\docs"
+SHAPEFILES_DIR = os.path.join(DATA_DIR, "shapefiles")
+LANDSAT_DIR = os.path.join(DATA_DIR, "landsat")
+METEO_DIR = os.path.join(DATA_DIR, "meteo")
+SOIL_DIR = os.path.join(DATA_DIR, "soil")
+OUTPUT_DIR = os.path.join(DATA_DIR, "SEBAL_out")
 
-shapefile_swf = 'D:\SEBAL\datasets\shapefiles\SWF\swf.shp'
+PROVINCE = "sindh"
+
+shapefile_PAK = os.path.join(SHAPEFILES_DIR, "Pakistan", "gadm41_PAK_shp", "gadm41_PAK_0.shp")
+shapefile_khanewal = os.path.join(SHAPEFILES_DIR, "Khanewal", "khanewal.shp")
+shapefile_sangher = os.path.join(SHAPEFILES_DIR, "Sangher", "sangher.shp")
+shapefile_2L10R = os.path.join(SHAPEFILES_DIR, "Khanewal", "2L10R.shp")
+shapefile_gharo = os.path.join(SHAPEFILES_DIR, "Sangher", "gharo.shp")
+
+if PROVINCE == "sindh":
+    shapefile = shapefile_gharo
+    landsat_dir = os.path.join(LANDSAT_DIR, "sindh")
+    meteo_dir = os.path.join(METEO_DIR, "sindh")
+    soil_dir = os.path.join(SOIL_DIR, "sindh")
+    output_dir = os.path.join(OUTPUT_DIR, "sindh")
+elif PROVINCE == "punjab":
+    shapefile = shapefile_2L10R
+    landsat_dir = os.path.join(LANDSAT_DIR, "punjab")
+    meteo_dir = os.path.join(METEO_DIR, "punjab")
+    soil_dir = os.path.join(SOIL_DIR, "punjab")
+    output_dir = os.path.join(OUTPUT_DIR, "punjab")
 
 
-shapefile = shapefile_swf
 
-'''
-print('-----------------------------------------')
+""" print('-----------------------------------------')
 print('------- Unziping Landsat8/9 Data --------')
 print('-----------------------------------------')
 
-indir_tar = "D:\SEBAL\datasets\landsat\swf\\"
-untar_bulk(indir_tar)
-'''
-'''
-print('-----------------------------------------')
+indir_tar = landsat_dir
+untar_bulk(indir_tar)"""
+
+""" print('-----------------------------------------')
 print('------ Validating Landsat8/9 Data -------')
 print('-----------------------------------------')
 
-indir_landsat = "D:\\Hamza\\SEBAL\\datasets\\landsat\\LBDC_exp\\149039\\"
+# indir_landsat = "D:\\SEBAL\\datasets\\landsat\\swf"
 
-validate_landsat(indir_landsat, count=24, size= 1010)
-'''
+validate_landsat(landsat_dir, count=24, size= 1010)
 
-'''
-#===============================================================================
+exit() """
+
+
+""" #===============================================================================
 print('----------------------------------------')
 print('------- Downloading GLDAS Meteo --------')
 print('----------------------------------------')
@@ -51,14 +73,13 @@ print('----------------------------------------')
 
 
 meteo_bulk_download = True
-outdir_gldas = "D:\\Hamza\\SEBAL\\datasets\\meteo\\def_mmm\\test\\"
+outdir_gldas = meteo_dir
 
 
 if meteo_bulk_download:
     
     print("\nBulk Downloading GLDAS NOAH Meterological data")
-    # indir = "F:\SEBAL\datasets\landsat\LBDC_exp\\new\\"
-    indir = r"D:\\Hamza\\SEBAL\\datasets\\landsat\\LBDC_exp\\149039\\pending\\"
+    indir = landsat_dir
 
     # path = indir + "*.tar*"
     # files = glob.glob(path)
@@ -80,7 +101,7 @@ if meteo_bulk_download:
 
         input_date = datetime.date(year, month, day)
 
-        outdir = outdir_gldas + "{}\\".format(date)
+        outdir = os.path.join(outdir_gldas, date) + os.sep
         os.makedirs(outdir, exist_ok=True)
 
         print( f"\n\t\t\t\t------- Downloading GLDAS for date : {date}, Progress : {i} / {len(files)} ------- \n", )
@@ -106,7 +127,7 @@ else:
         input_date = datetime.date(year, month, day)
 
     
-        outdir = outdir_gldas + "{}\\".format(date)
+        outdir = os.path.join(outdir_gldas, date) + os.sep
 
         print(outdir)
         try :
@@ -114,17 +135,16 @@ else:
         except:
             print(f"Failed to download {date}")
 
-    print('\nDownload Completed .........')
+    print('\nDownload Completed .........') 
 
 print('----------------------------------------')
 print('------- Validating GLDAS Meteo ---------')
 print('----------------------------------------')
 
-validate_gldas(outdir_gldas, count=8, size= 145)
+validate_gldas(meteo_dir, landsat_dir, count=8, size= 145)"""
 
-'''
 
-#===============================================================================
+""" #===============================================================================
 
 def meteo_processing (indir, outdir, shapefile, ncdate = "A20210609"):
 
@@ -186,45 +206,111 @@ meteo_bulk_processing = True
 startTime_meteo = datetime.datetime.now()
 if meteo_bulk_processing:
     print("Bulk Processing Meterological data based on input dir")
-    indir_meteo = "D:\SEBAL\datasets\meteo\swf\\"
-    # indir_meteo = "D:\\Hamza\\SEBAL\\datasets\\meteo\\def_mmm\\"
+    indir_meteo = meteo_dir
 
-    folders = glob.glob(indir_meteo + "*\\", recursive = True)
+    folders = [
+        entry.path
+        for entry in os.scandir(indir_meteo)
+        if entry.is_dir() and len(entry.name) == 8 and entry.name.isdigit()
+    ]
     total_folders = len(folders)
     i = 1
     for indir in folders:
-        
-        name = indir.split("\\")[-2] # last one is blank space
+
+        name = os.path.basename(os.path.normpath(indir))
         ncdate = "A" +  name
 
         print( f"\n\t\t\t\t------- Processing GLDAS for date : {name}, Total Processed : {i} / {total_folders} ------- \n", )
 
-        outdir = indir_meteo + name + "_out\\"
+        indir = os.path.join(indir, "")
+        outdir = os.path.join(indir_meteo, name + "_out") + os.sep
         meteo_processing (indir, outdir, shapefile, ncdate=ncdate)
         i = i + 1
 
+# for manual processing of a specific date, 
+# set meteo_bulk_processing = False and specify the indir_meteo and outdir_meteo
 else:
-    indir_meteo = 'F:\\SEBAL\\datasets\\meteo\\Downloads\\20210609\\'
-    outdir_meteo = 'F:\\SEBAL\\datasets\\meteo\\Downloads\\20210609_out\\'
-    meteo_processing (indir_meteo, outdir_meteo, shapefile, ncdate="A20210609")
+    indir_meteo = 'D:\\FAO\\dataset\\meteo\\punjab\\20240927\\'
+    outdir_meteo = 'D:\\FAO\\dataset\\meteo\\punjab\\20240927_out\\'
+    meteo_processing (indir_meteo, outdir_meteo, shapefile, ncdate="A20240927")
 
-print('\n Meteorological Processing Execution time :', datetime.datetime.now() - startTime_meteo)
+print('\n Meteorological Processing Execution time :', datetime.datetime.now() - startTime_meteo) """
+
+""" #===============================================================================
+print('---------------------------------------------')
+print('------- HiHydro Soil Data Processing --------')
+print('---------------------------------------------')
+# soil processing (HiHydro)
+
+def soil_processing (indir, outdir, shapefile):
+
+
+    # Create or empty output folder	
+    tempdir = outdir + "temp\\"	
+    if os.path.isdir(tempdir):
+        shutil.rmtree(tempdir)
+    os.makedirs(tempdir)
+
+    print('----------------------------------------')
+    print('-------- Extracting the Region ---------')
+    print('----------------------------------------')
+
+    # step 1 : Perform Region Cropping
+    # read from indir and save in tempdir
+    path = indir + './**/*.tif'
+    files = glob.glob(path, recursive=True)
+    for filename in files:
+          crop_region_basic(filename, tempdir, shapefile)
+
+    print('----------------------------------------')
+    print('-------- Downscaling Soil Data ---------')
+    print('----------------------------------------')
+
+    # step 2 : Perform Downscaling
+    # read from tempdir and save in indir
+    soil_downscaling(tempdir, outdir, factor = 0.0001)
+
+    
+    print('----------------------------------------')
+    print('-------- Removing Temp Files -----------')
+    print('----------------------------------------')
+    
+    # step 3 : Delete tempdir
+    if os.path.isdir(tempdir):
+        shutil.rmtree(tempdir)
+    
+    print('-------- Done : Good Job -----------')
+
+    return
+
+indir_soil = os.path.join(SOIL_DIR, "pakistan")
+outdir_soil = soil_dir + os.sep
+soil_processing(indir_soil, outdir_soil, shapefile) """
+
 
 #=============================================================================================================================
 #------------------------------------------
 #------- Filling the excel sheet ----------
 #------------------------------------------
 
-'''
-# Example usage
-excel_file_path = 'D:\\Hamza\\SEBAL\\PySEBAL_dev\\docs\\files_info.xlsx'
-landsat_folder_path = r"D:\Hamza\SEBAL\datasets\landsat\def_mmm\test"
-base_meteo_path = r"D:\Hamza\SEBAL\datasets\meteo\def_mmm\test"
-base_output_path = r"D:\Hamza\SEBAL\datasets\SEBAL_out\def_mmm\test"
+excel_file_path = os.path.join(DOCS_DIR, f"{PROVINCE}_helper.xlsx")
+os.makedirs(DOCS_DIR, exist_ok=True)
+if not os.path.exists(excel_file_path):
+    Workbook().save(excel_file_path)
 
-folder_paths, folder_names = get_folders_in_folder(landsat_folder_path)
-write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path)
-'''
+landsat_folder_path = landsat_dir
+modis_folder_path = landsat_dir
+base_meteo_path = meteo_dir
+base_output_path = output_dir
+
+modis = False  # Set to True if processing MODIS data, False for Landsat
+if modis:
+        dates = write_to_excel_modis(modis_folder_path, base_output_path, meteo_dir, excel_file_path)
+        print("Dates processed:", dates)
+else:
+
+    folder_paths, folder_names = get_folders_in_folder(landsat_folder_path)
+    write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path, excel_file_path)
 
 #=============================================================================================================================
 
@@ -284,58 +370,8 @@ if os.path.exists(tempdir) and os.path.isdir(tempdir):
 
 print('\n------- Operation complete --------')
 '''
-'''
-#===============================================================================
-print('---------------------------------------------')
-print('------- HiHydro Soil Data Processing --------')
-print('---------------------------------------------')
-# soil processing (HiHydro)
-
-def soil_processing (indir, outdir, shapefile):
 
 
-    # Create or empty output folder	
-    tempdir = outdir + "temp\\"	
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)
-    os.makedirs(tempdir)
-
-    print('----------------------------------------')
-    print('-------- Extracting the Region ---------')
-    print('----------------------------------------')
-
-    # step 1 : Perform Region Cropping
-    # read from indir and save in tempdir
-    path = indir + './**/*.tif'
-    files = glob.glob(path, recursive=True)
-    for filename in files:
-          crop_region_basic(filename, tempdir, shapefile)
-
-    print('----------------------------------------')
-    print('-------- Downscaling Soil Data ---------')
-    print('----------------------------------------')
-
-    # step 2 : Perform Downscaling
-    # read from tempdir and save in indir
-    soil_downscaling(tempdir, outdir, factor = 0.0001)
-
-    
-    print('----------------------------------------')
-    print('-------- Removing Temp Files -----------')
-    print('----------------------------------------')
-    
-    # step 3 : Delete tempdir
-    if os.path.isdir(tempdir):
-        shutil.rmtree(tempdir)
-    
-    print('-------- Done : Good Job -----------')
-
-    return
-
-indir_soil = "D:\Hamza\SEBAL\datasets\soil\HiHydroSoil_250m\Top_Subsoil\\"
-outdir_soil = "D:\Hamza\SEBAL\datasets\soil\def_mmm\\"
-soil_processing(indir_soil, outdir_soil, shapefile )
-'''
 #===============================================================================
 '''
 print('-------------------------------')

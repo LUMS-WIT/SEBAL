@@ -1,6 +1,5 @@
 datasets/
-shapefiles/
-
+.vscode/
 
 
 *.bkp
