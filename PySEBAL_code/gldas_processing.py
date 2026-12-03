@@ -6,8 +6,7 @@ from tempfile import TemporaryDirectory
 
 import config
 from utils import (
-    GLDAS_TIMES, crop_region, crop_region_subpixel, get_gldas_dates, get_meteo,
-    netCDF_to_tif,
+    GLDAS_TIMES, crop_region, get_gldas_dates, get_meteo, netCDF_to_tif,
 )
 
 
@@ -26,13 +25,7 @@ def meteo_processing(indir, outdir, shapefile, ncdate="A20210609"):
             folder.mkdir()
 
         netCDF_to_tif(indir, converted, ncdate)
-        try:
-            crop_region(converted, cropped, shapefile)
-        except RuntimeError:
-            print("Trying a pixel-aligned crop for the GLDAS study area")
-            cropped = work / "pixel_crop"
-            cropped.mkdir()
-            crop_region_subpixel(converted, cropped, shapefile)
+        crop_region(converted, cropped, shapefile)
 
         # Relative humidity uses air temperature and pressure from the preceding steps.
         for parameter in ("Tair", "Psurf", "Wind", "SWdown", "Rh"):

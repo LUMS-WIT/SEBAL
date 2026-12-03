@@ -1,4 +1,4 @@
-from osgeo import gdal, osr
+from osgeo import gdal, ogr, osr
 import numpy as np
 import os, glob, shutil, sys, requests, tarfile, datetime
 from math import ceil, floor
@@ -254,67 +254,158 @@ def netCDF_to_tif(indir, outdir, ncdate):
                 raster = None
 
 
-def _shape_bounds(shapefile, target_crs):
+def _project_study_area(shapefile, target_crs):
     shape = gdal.OpenEx(os.fspath(shapefile), gdal.OF_VECTOR)
     if shape is None:
         raise FileNotFoundError(f"Could not open shapefile {shapefile}")
 
     layer = shape.GetLayer()
-    min_x, max_x, min_y, max_y = layer.GetExtent()
     shape_crs = layer.GetSpatialRef()
+    if shape_crs is None or target_crs is None:
+        raise ValueError(f"Shapefile {shapefile} and the GLDAS raster must both have a CRS")
+    shape_crs = shape_crs.Clone()
     shape_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     target_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     transform = osr.CoordinateTransformation(shape_crs, target_crs)
-    return transform.TransformBounds(min_x, min_y, max_x, max_y, 21)
+
+    polygons = []
+    for feature in layer:
+        geometry = feature.GetGeometryRef()
+        if geometry is None or geometry.IsEmpty() or geometry.GetDimension() != 2:
+            continue
+        polygon = geometry.Clone()
+        if polygon.Transform(transform) != ogr.OGRERR_NONE:
+            raise ValueError(f"Could not transform the study area from {shapefile}")
+        if not polygon.IsValid():
+            polygon = polygon.MakeValid()
+        if polygon is not None and not polygon.IsEmpty() and polygon.GetDimension() == 2:
+            polygons.append(polygon)
+    return polygons
 
 
-def crop_region(indir, outdir, shapefile):
-    """Crop the meteorology rasters to the study area."""
-    crs = osr.SpatialReference()
-    crs.ImportFromEPSG(4326)
-    west, south, east, north = _shape_bounds(shapefile, crs)
-    options = gdal.WarpOptions(
-        cutlineDSName=os.fspath(shapefile), cropToCutline=True, dstNodata=np.nan,
-        resampleAlg="cubicspline", dstSRS="EPSG:4326",
-        outputBounds=(west, south, east, north), warpMemoryLimit=1000,
-    )
-    for filename in sorted(Path(indir).glob("*.tif")):
-        output = Path(outdir) / f"{filename.stem}_crop.tif"
-        source = gdal.Open(str(filename))
-        _, dx, _, _, _, dy = source.GetGeoTransform()
-        if east - west < abs(dx) or north - south < abs(dy):
-            raise RuntimeError("The study area is smaller than one GLDAS cell along at least one axis")
-        cropped = gdal.Warp(str(output), source, options=options)
-        if cropped is None or gdal.InvGeoTransform(cropped.GetGeoTransform()) is None:
-            raise RuntimeError(f"Could not crop {filename} to {shapefile}")
-        cropped = None
+def _cell_polygon(transform, col, row):
+    ring = ogr.Geometry(ogr.wkbLinearRing)
+    for x, y in ((col, row), (col + 1, row), (col + 1, row + 1), (col, row + 1)):
+        ring.AddPoint_2D(*gdal.ApplyGeoTransform(transform, x, y))
+    ring.CloseRings()
+    cell = ogr.Geometry(ogr.wkbPolygon)
+    cell.AddGeometry(ring)
+    return cell
 
 
-def crop_region_subpixel(indir, outdir, shapefile):
-    """Keep the source grid cells that overlap a subpixel study area."""
-    files = sorted(Path(indir).glob("*.tif"))
-    if not files:
-        raise FileNotFoundError(f"No GeoTIFFs found in {indir}")
-    first = gdal.Open(str(files[0]))
-    west, south, east, north = _shape_bounds(shapefile, first.GetSpatialRef())
-    first = None
-    for filename in files:
-        output = Path(outdir) / f"{filename.stem}_crop.tif"
-        source = gdal.Open(str(filename))
-        inverse = gdal.InvGeoTransform(source.GetGeoTransform())
+def _overlapping_cells(source, shapefile):
+    transform = source.GetGeoTransform()
+    inverse = gdal.InvGeoTransform(transform)
+    if inverse is None:
+        raise ValueError("Invalid GLDAS grid geotransform")
+
+    candidates = []
+    for polygon in _project_study_area(shapefile, source.GetSpatialRef()):
+        west, east, south, north = polygon.GetEnvelope()
         pixels = [gdal.ApplyGeoTransform(inverse, x, y) for x in (west, east) for y in (south, north)]
         cols, rows = zip(*pixels)
         left = max(0, floor(min(cols)))
         right = min(source.RasterXSize, ceil(max(cols)))
         top = max(0, floor(min(rows)))
         bottom = min(source.RasterYSize, ceil(max(rows)))
-        if right <= left or bottom <= top:
-            raise ValueError(f"Shapefile {shapefile} does not overlap {filename}")
+        if right > left and bottom > top:
+            candidates.append((polygon, left, top, right, bottom))
 
-        cropped = gdal.Translate(str(output), source, srcWin=[left, top, right - left, bottom - top])
-        if cropped is None:
-            raise RuntimeError(f"Could not select the overlapping GLDAS pixels for {filename}")
-        cropped = None
+    if not candidates:
+        raise ValueError(f"No GLDAS cell overlaps the study area in {shapefile}")
+
+    left = min(window[1] for window in candidates)
+    top = min(window[2] for window in candidates)
+    right = max(window[3] for window in candidates)
+    bottom = max(window[4] for window in candidates)
+    mask = np.zeros((bottom - top, right - left), dtype=bool)
+
+    for polygon, start_col, start_row, end_col, end_row in candidates:
+        prepared = polygon.CreatePreparedGeometry()
+        test = prepared if prepared is not None else polygon
+        for row in range(start_row, end_row):
+            for col in range(start_col, end_col):
+                mask_row, mask_col = row - top, col - left
+                if mask[mask_row, mask_col]:
+                    continue
+                cell = _cell_polygon(transform, col, row)
+                if test.Contains(cell):
+                    mask[mask_row, mask_col] = True
+                elif test.Intersects(cell):
+                    overlap = polygon.Intersection(cell)
+                    if overlap is None:
+                        raise RuntimeError(f"Could not intersect a GLDAS cell with {shapefile}")
+                    mask[mask_row, mask_col] = overlap.GetDimension() == 2 and overlap.GetArea() > 0
+
+    if not mask.any():
+        raise ValueError(f"No GLDAS cell overlaps the study area in {shapefile}")
+    return [left, top, right - left, bottom - top], mask
+
+
+def _mask_unselected_cells(dataset, selected):
+    outside = ~selected
+    if not outside.any():
+        return
+
+    for number in range(1, dataset.RasterCount + 1):
+        band = dataset.GetRasterBand(number)
+        values = band.ReadAsArray()
+        nodata = band.GetNoDataValue()
+        if nodata is None and not np.issubdtype(values.dtype, np.floating):
+            # Keep integer values and mark invalid cells through the raster mask.
+            if band.GetMaskFlags() & gdal.GMF_ALL_VALID:
+                band.CreateMaskBand(0)
+                valid = selected.astype(np.uint8) * 255
+            else:
+                valid = band.GetMaskBand().ReadAsArray()
+                valid[outside] = 0
+            band.GetMaskBand().WriteArray(valid)
+            continue
+
+        if nodata is None:
+            nodata = np.nan
+            band.SetNoDataValue(nodata)
+        values[outside] = nodata
+        band.WriteArray(values)
+
+
+def crop_region(indir, outdir, shapefile):
+    """Keep full native GLDAS cells with positive-area overlap with the study area."""
+    indir, outdir = Path(indir), Path(outdir)
+    in_place = indir.resolve() == outdir.resolve()
+    files = sorted(path for path in indir.glob("*.tif")
+                   if not (in_place and path.stem.endswith("_crop")))
+    if not files:
+        raise FileNotFoundError(f"No GLDAS GeoTIFFs found in {indir}")
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    grids = {}
+    with TemporaryDirectory(dir=outdir) as temporary:
+        stage = Path(temporary)
+        for filename in files:
+            source = gdal.Open(str(filename))
+            if source is None:
+                raise RuntimeError(f"Could not open GLDAS raster {filename}")
+            key = (source.GetGeoTransform(), source.GetProjection(), source.RasterXSize, source.RasterYSize)
+            if key not in grids:
+                grids[key] = _overlapping_cells(source, shapefile)
+            window, mask = grids[key]
+            output = stage / f"{filename.stem}_crop.tif"
+            cropped = gdal.Translate(str(output), source, srcWin=window)
+            if cropped is None:
+                raise RuntimeError(f"Could not crop GLDAS raster {filename}")
+            try:
+                _mask_unselected_cells(cropped, mask)
+            finally:
+                cropped = None
+                source = None
+        for product in stage.iterdir():
+            product.replace(outdir / product.name)
+
+
+def crop_region_subpixel(indir, outdir, shapefile):
+    """Keep compatibility with callers of the original small-area crop."""
+    crop_region(indir, outdir, shapefile)
 
 
 def get_gldas_struct(filename):

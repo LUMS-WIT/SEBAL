@@ -7,8 +7,6 @@ from pathlib import Path
 from utils import *
 from sebal_excel import soil_inputs_from_directory, write_to_excel, write_to_excel_modis
 
-# NOTE: the GLDAS processing covers less then 1 pixel within CCA; cannot process at the CCA level
-
 SEBAL_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = SEBAL_DIR.parent / "dataset"
 DOCS_DIR = SEBAL_DIR / "PySEBAL_dev" / "docs"
@@ -19,7 +17,7 @@ SOIL_DIR = os.path.join(DATA_DIR, "soil")
 OUTPUT_DIR = os.path.join(DATA_DIR, "SEBAL_out")
 DEM_DIR = os.path.join(DATA_DIR, "dem")
 
-PROVINCE = "sindh"
+PROVINCE = "punjab"
 
 shapefile_PAK = os.path.join(SHAPEFILES_DIR, "Pakistan", "gadm41_PAK_shp", "gadm41_PAK_0.shp")
 shapefile_khanewal = os.path.join(SHAPEFILES_DIR, "Khanewal", "khanewal.shp")
@@ -148,7 +146,7 @@ print('----------------------------------------')
 validate_gldas(meteo_dir, landsat_dir, count=8, size= 145)"""
 
 
-""" #===============================================================================
+#===============================================================================
 
 def meteo_processing (indir, outdir, shapefile, ncdate = "A20210609"):
 
@@ -238,9 +236,9 @@ else:
     outdir_meteo = 'D:\\FAO\\dataset\\meteo\\punjab\\20240927_out\\'
     meteo_processing (indir_meteo, outdir_meteo, shapefile, ncdate="A20240927")
 
-print('\n Meteorological Processing Execution time :', datetime.datetime.now() - startTime_meteo) """
+print('\n Meteorological Processing Execution time :', datetime.datetime.now() - startTime_meteo)
 
-""" #===============================================================================
+#===============================================================================
 print('---------------------------------------------')
 print('------- HiHydro Soil Data Processing --------')
 print('---------------------------------------------')
@@ -289,7 +287,7 @@ def soil_processing (indir, outdir, shapefile):
 
 indir_soil = os.path.join(SOIL_DIR, "pakistan")
 outdir_soil = soil_dir + os.sep
-soil_processing(indir_soil, outdir_soil, shapefile) """
+soil_processing(indir_soil, outdir_soil, shapefile)
 
 
 #=============================================================================================================================
