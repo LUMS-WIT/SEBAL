@@ -62,7 +62,7 @@ To run the models and scripts in this repository, ensure your system meets the f
    **MODIS data**
 
    - The MODIS data can be downloaded from [Earthdata](https://search.earthdata.nasa.gov/search).
-   - Download **MOD09GA**, **MOD11A1** and **MOD13Q1**. Put the HDF files in `dataset/modis/` and match the products by acquisition date and tile.
+   - Download **MOD09GA**, **MOD11A1** and **MOD13Q1** to the configured MODIS folder. MOD09GA and MOD11A1 match by daily acquisition date and tile. Use the MOD13Q1 composite that covers the daily date on the same tile.
 
    > [!NOTE]
    > Please ensure (visually) that the ROI is not completely covered by clouds. You can set Cloud Cover option to 80% in the search criteria.

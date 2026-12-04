@@ -170,16 +170,27 @@ def write_to_excel(folder_paths, folder_names, base_output_path, base_meteo_path
 def find_modis_scenes(base_folder):
     """Return available MODIS product stems for each MOD11A1 date and tile."""
     products_by_scene = {}
+    composites_by_start = {}
     for file in sorted(Path(base_folder).iterdir()):
         match = _MODIS_FILENAME.fullmatch(file.name)
         if match and file.is_file():
             product, day, tile = match.groups()
             # For repeated deliveries of a product, the latest filename sorts last.
-            products_by_scene.setdefault((day, tile), {})[product] = file.stem
+            if product == "MOD13Q1":
+                composites_by_start[day, tile] = file.stem
+            else:
+                products_by_scene.setdefault((day, tile), {})[product] = file.stem
 
     scenes = {scene: products for scene, products in products_by_scene.items() if "MOD11A1" in products}
     if not scenes:
         raise ValueError(f"No MOD11A1 HDF files found in {base_folder}")
+
+    for (day, tile), products in scenes.items():
+        # MOD13Q1 composite periods start every 16 days from day 001 of each year.
+        start_day = 1 + 16 * ((int(day[4:]) - 1) // 16)
+        composite = composites_by_start.get((f"{day[:4]}{start_day:03d}", tile))
+        if composite is not None:
+            products["MOD13Q1"] = composite
     return scenes
 
 
@@ -200,8 +211,8 @@ def write_to_excel_modis(base_folder, base_output_path, base_meteo_path, output_
     UTM zone. Optionally supply tscold_min, tscold_max, ndvihot_low, ndvihot_high,
     and temp_lapse_rate as modis_calibration in that order. The default uses the
     corresponding Landsat template values for the MODIS reader's H:L inputs.
-    MOD09GA and MOD13Q1 are matched by acquisition date and tile. The writer
-    reports missing matches and leaves those cells blank.
+    MOD09GA matches by daily date and tile. MOD13Q1 matches by the 16-day
+    composite period and tile. Missing matches leave blank cells and emit a warning.
     """
     if not isinstance(utm_zone, int) or not 1 <= utm_zone <= 60:
         raise ValueError("Specify a UTM zone from 1 to 60 for the MODIS study area")
