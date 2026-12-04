@@ -12,8 +12,10 @@ startTime = datetime.now()
 
 ##### For Linux SET THE PATH TO INPUT EXCEL SHEET #####
 #inputExcel = r"/mnt/d/PySEBAL_dev/test_data/InputEXCEL_v3_3_7_LIN.xlsx"
-
-inputExcel = r"D:\FAO\SEBAL\PySEBAL_dev\docs\sindh_landsat_input.xlsx"
+# inputExcel = r"D:\FAO\SEBAL\PySEBAL_dev\docs\punjab_landsat_input.xlsx"
+# inputExcel = r"D:\FAO\SEBAL\PySEBAL_dev\docs\punjab_modis_input.xlsx"
+# inputExcel = r"D:\FAO\SEBAL\PySEBAL_dev\docs\sindh_landsat_input.xlsx"
+inputExcel = r"D:\FAO\SEBAL\PySEBAL_dev\docs\sindh_modis_input.xlsx"
 
 st = 2 # starting row number
 en = 2 # ending row number
