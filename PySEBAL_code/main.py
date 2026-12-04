@@ -13,12 +13,14 @@ DATA_DIR = SEBAL_DIR.parent / "dataset"
 DOCS_DIR = SEBAL_DIR / "PySEBAL_dev" / "docs"
 SHAPEFILES_DIR = os.path.join(DATA_DIR, "shapefiles")
 LANDSAT_DIR = os.path.join(DATA_DIR, "landsat")
+MODIS_DIR = os.path.join(DATA_DIR, "modis")
 METEO_DIR = os.path.join(DATA_DIR, "meteo")
 SOIL_DIR = os.path.join(DATA_DIR, "soil")
 OUTPUT_DIR = os.path.join(DATA_DIR, "SEBAL_out")
 DEM_DIR = os.path.join(DATA_DIR, "dem")
 
-PROVINCE = "punjab"  # Options: "sindh" or "punjab"
+PROVINCE = "sindh"  # Options: "sindh" or "punjab"
+MODIS = True  # Set to True if processing MODIS data, False for Landsat
 
 # shapefile_PAK = os.path.join(SHAPEFILES_DIR, "Pakistan", "gadm41_PAK_shp", "gadm41_PAK_0.shp")
 # shapefile_khanewal = os.path.join(SHAPEFILES_DIR, "Khanewal", "khanewal.shp")
@@ -28,6 +30,7 @@ PROVINCE = "punjab"  # Options: "sindh" or "punjab"
 
 if PROVINCE == "sindh":
     shapefile = os.path.join(SHAPEFILES_DIR, "Sangher", "CCA_extent.shp")
+    modis_dir = os.path.join(MODIS_DIR, "sindh")
     landsat_dir = os.path.join(LANDSAT_DIR, "sindh")
     meteo_dir = os.path.join(METEO_DIR, "sindh")
     soil_dir = os.path.join(SOIL_DIR, "sindh")
@@ -35,6 +38,7 @@ if PROVINCE == "sindh":
     dem_dir = os.path.join(DEM_DIR, "sindh", "CCA_extent.tif")
 elif PROVINCE == "punjab":
     shapefile = os.path.join(SHAPEFILES_DIR, "Khanewal", "CCA_extent.shp")
+    modis_dir = os.path.join(MODIS_DIR, "punjab")
     landsat_dir = os.path.join(LANDSAT_DIR, "punjab")
     meteo_dir = os.path.join(METEO_DIR, "punjab")
     soil_dir = os.path.join(SOIL_DIR, "punjab")
@@ -254,20 +258,18 @@ soil_processing(indir_soil, soil_dir, shapefile, scale_factor=1.0)
 #------------------------------------------
 
 landsat_folder_path = landsat_dir
-modis_folder_path = landsat_dir
+modis_folder_path = modis_dir
 base_meteo_path = meteo_dir
 base_output_path = output_dir
 
-modis = False  # Set to True if processing MODIS data, False for Landsat
-
-sensor = "modis" if modis else "landsat"
+sensor = "modis" if MODIS else "landsat"
 final_path = os.path.join(DOCS_DIR, f"{PROVINCE}_{sensor}_input.xlsx")
 options = {
     "template_path": os.path.join(DOCS_DIR, "InputEXCEL_v3_3_7_WIN.xlsx"),
     "dem_path": dem_dir,
     "soil_inputs": soil_inputs_from_directory(soil_dir),
 }
-if modis:
+if MODIS:
     modis_utm_zone = 42  # Set the appropriate UTM zone for MODIS data
     dates = write_to_excel_modis(
         modis_folder_path, output_dir, meteo_dir, final_path,
